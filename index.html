@@ -1,0 +1,1348 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Instagram粉絲追蹤人數監測數據分析</title>
+<style>
+  :root {
+    color-scheme: light;
+    --surface: #ffffff;
+    --text-primary: #191919;
+    --text-secondary: #666666;
+    --grid: #e7e7e7;
+    --axis: #c2c2c2;
+    --border: rgba(11, 11, 11, 0.10);
+    --wash: #f6f6f6;
+    --up: #006c10;
+    --alert: #e0241b; /* 圖表上要特別醒目的標註 */
+    --series-1: #257de0; /* 奇美家電 */
+    --series-2: #f47230; /* 13aker's Dozen */
+    --bg: #f7f7f8;        /* 頁面底色；卡片維持白色才浮得出來 */
+    --warm: #f5caab;      /* Baker's Dozen logo 的淺色（規範色碼），用在柔光與光暈 */
+    --up-wash: rgba(0, 108, 16, 0.11);
+    --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+    --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1); /* 稍微衝過頭再回來，像彈簧 */
+    --shadow-card: 0 1px 2px rgba(15, 15, 15, 0.04), 0 10px 28px -18px rgba(15, 15, 15, 0.16);
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text-primary);
+    font-family: system-ui, -apple-system, "Segoe UI", "Microsoft JhengHei", "Noto Sans TC", sans-serif;
+    line-height: 1.55;
+    -webkit-text-size-adjust: 100%;
+  }
+  .wrap { position: relative; z-index: 1; max-width: 1120px; margin: 0 auto; padding: 56px 16px 64px; }
+  header h1 { font-size: clamp(26px, 3.2vw, 36px); line-height: 1.25; margin: 0 0 10px; font-weight: 700; letter-spacing: 0.01em; }
+  .sub { color: var(--text-secondary); margin: 0; }
+  section { margin-top: 52px; }
+  /* 區塊標題左邊一條藍到橘的色條（兩個帳號的代表色） */
+  h2 { position: relative; padding-left: 14px; font-size: 20px; margin: 0 0 4px; font-weight: 650; }
+  h2::before { content: ""; position: absolute; left: 0; top: 0.22em; bottom: 0.22em; width: 4px; border-radius: 2px; background: linear-gradient(var(--series-1), var(--series-2)); }
+  .note { color: var(--text-secondary); font-size: 14px; margin: 0 0 16px; }
+  /* 標題右邊直接接一句提示（取代原本標題下面那一行說明） */
+  .sec-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 12px; margin-bottom: 16px; }
+  .sec-head h2, .sec-head .note { margin: 0; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+  @media (max-width: 760px) { .grid2 { grid-template-columns: 1fr; } }
+  .card {
+    --accent: var(--text-primary); /* 每張卡片在 JS 裡換成該帳號的代表色 */
+    border: 1px solid var(--border); border-radius: 16px; padding: 18px 18px 14px; background: var(--surface); min-width: 0;
+    box-shadow: var(--shadow-card);
+    transition: transform 0.35s var(--ease-out), box-shadow 0.35s var(--ease-out), border-color 0.35s;
+  }
+  /* 滑鼠移上去：卡片微微浮起，陰影帶一點該帳號的顏色 */
+  @media (hover: hover) {
+    .card:hover {
+      transform: translateY(-3px);
+      box-shadow: 0 1px 2px rgba(15, 15, 15, 0.04), 0 22px 44px -22px color-mix(in srgb, var(--accent) 55%, transparent);
+      border-color: color-mix(in srgb, var(--accent) 28%, var(--border));
+    }
+  }
+  .card h3 { font-size: 15px; margin: 0; font-weight: 600; display: flex; align-items: center; gap: 8px; }
+  .card h3 a { color: inherit; text-decoration: underline; text-underline-offset: 3px; text-decoration-thickness: 1px; margin-left: 8px; }
+  .card h3 a:hover { color: var(--series-1); }
+  /* 圖表卡片的表頭：左邊名稱＋第二行帳號，右邊放大的數字 */
+  .card-head { display: flex; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; gap: 6px 16px; margin-bottom: 8px; }
+  .card-head .handle {
+    display: inline-block; margin: 2px 0 0 18px; font-size: 13px; color: var(--text-secondary);
+    text-decoration: underline; text-underline-offset: 3px; text-decoration-thickness: 1px;
+  }
+  .card-head .handle:hover { color: var(--series-1); }
+  .headline { font-size: 24px; font-weight: 600; line-height: 1.3; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .headline .unit { font-size: 13px; font-weight: 400; color: var(--text-secondary); margin-left: 6px; }
+  /* 視窗較窄時兩張卡片一起改成上下排，圖表的起始高度才會對齊 */
+  @media (max-width: 900px) { .card-head { flex-direction: column; } }
+  .key { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+  /* 總覽卡片上方的品牌 logo：等比例縮放，不加陰影或外框（依 logo 使用規範） */
+  .brand { height: 44px; display: flex; align-items: center; margin-bottom: 12px; }
+  .brand img { display: block; width: auto; max-width: 100%; }
+
+  /* stat tiles */
+  .tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px 16px; margin-top: 12px; }
+  @media (max-width: 520px) { .tiles { grid-template-columns: repeat(2, 1fr); } }
+  .tile .label { font-size: 13px; color: var(--text-secondary); }
+  .tile .value { font-size: 28px; font-weight: 600; line-height: 1.25; }
+  .tile .delta { font-size: 13px; color: var(--text-secondary); }
+  .tile .delta.up { color: var(--up); }
+  /* 成長幅度：綠字後面一塊淡綠色的底。左右各多出 4px，用負 margin 抵掉，不佔版面寬度 */
+  .tile .delta .mark {
+    padding: 1px 4px; margin: 0 -4px; border-radius: 4px;
+    background: linear-gradient(var(--up-wash), var(--up-wash)) no-repeat 0 0 / 100% 100%;
+  }
+
+  /* charts */
+  .chart { position: relative; width: 100%; }
+  .chart svg { display: block; overflow: visible; }
+  .chart svg:focus { outline: none; }
+  .chart svg:focus-visible { outline: 2px solid var(--series-1); outline-offset: 4px; border-radius: 4px; }
+  .chart .grid { stroke: var(--grid); stroke-width: 1; shape-rendering: crispEdges; }
+  .chart .axis { stroke: var(--axis); stroke-width: 1; shape-rendering: crispEdges; }
+  .chart .tick { fill: var(--text-secondary); font-size: 11px; font-variant-numeric: tabular-nums; }
+  .chart .endlabel { fill: var(--text-primary); font-size: 12px; font-weight: 600; }
+  .chart .anno { fill: var(--alert); font-size: 12px; font-weight: 600; }
+  .chart .cross { stroke: var(--axis); stroke-width: 1; }
+  .tooltip {
+    position: absolute; top: 0; left: 0; pointer-events: none; z-index: 5;
+    background: #ffffff; border: 1px solid var(--border); border-radius: 8px;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.08);
+    padding: 8px 10px; font-size: 13px; white-space: nowrap; opacity: 0;
+    transition: opacity 0.12s, left 0.22s var(--ease-out), top 0.22s var(--ease-out); /* 跟著游標滑，不是用跳的 */
+  }
+  .tooltip .t-date { color: var(--text-secondary); font-size: 12px; }
+  .tooltip .t-row { display: flex; align-items: center; gap: 8px; }
+  .tooltip .t-line { width: 12px; height: 2px; border-radius: 1px; flex: none; }
+  .tooltip .t-val { font-weight: 650; font-size: 15px; }
+  .tooltip .t-sub { color: var(--text-secondary); }
+
+  /* screenshots */
+  .shot-btn {
+    display: block; width: 100%; padding: 0; cursor: zoom-in; text-align: left; font: inherit; color: inherit;
+    border: 1px solid var(--border); border-radius: 10px; overflow: hidden; background: var(--wash);
+  }
+  .shot-btn img { display: block; width: 100%; height: auto; aspect-ratio: 1280 / 900; object-fit: cover; object-position: top; transition: transform 0.6s var(--ease-out); }
+  @media (hover: hover) { .shot-btn:hover img { transform: scale(1.04); } }
+  .shot-btn:focus-visible { outline: 2px solid var(--series-1); outline-offset: 2px; }
+  /* 總覽卡片底部：第一天（左）與最後一天（右）的截圖，只放圖 */
+  .compare { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 18px; }
+  .tabs { position: relative; display: flex; gap: 8px; margin-bottom: 14px; flex-wrap: wrap; }
+  .tabs button {
+    font: inherit; font-size: 14px; padding: 6px 14px; border-radius: 999px; cursor: pointer;
+    border: 1px solid var(--border); background: #ffffff; color: var(--text-primary);
+    display: inline-flex; align-items: center; gap: 8px;
+  }
+  .tabs button[aria-selected="true"] { background: var(--text-primary); color: #ffffff; border-color: var(--text-primary); }
+  .tabs button:focus-visible { outline: 2px solid var(--series-1); outline-offset: 2px; }
+
+  /* 選取底色：一塊會滑到目前選取項目底下的色塊（分頁、日期列、表格列共用） */
+  .hl {
+    display: none; position: absolute; left: 0; top: 0; border-radius: 999px; background: var(--text-primary);
+    pointer-events: none; opacity: 0;
+    transition: transform 0.5s var(--ease-spring), width 0.5s var(--ease-spring), height 0.3s var(--ease-out), opacity 0.2s;
+  }
+  .fx-highlight .hl { display: block; }
+  .fx-highlight .tabs button, .fx-highlight .chip { position: relative; z-index: 1; }
+  .fx-highlight .tabs button { transition: color 0.3s, background 0.3s, border-color 0.3s; }
+  .fx-highlight .tabs button[aria-selected="true"],
+  .fx-highlight .chip[aria-current="true"] { background: transparent; border-color: transparent; }
+  .fx-highlight .car-dates .hl { border-radius: 10px; transition: transform 0.28s var(--ease-out), width 0.28s var(--ease-out), height 0.28s var(--ease-out), opacity 0.2s; }
+  .fx-highlight .table-wrap .hl { border-radius: 0; background: color-mix(in srgb, var(--series-1) 7%, transparent); transition: transform 0.28s var(--ease-out), opacity 0.2s; }
+  .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+  /* 每日截圖：大圖用疊化換圖（兩層圖疊在一起，新圖淡入蓋上去）；
+     上方的日期與粉絲數是小翻頁牌（split-flap）：上半片往前倒下，下半片落下時彈一下 */
+  body { overflow-x: hidden; overflow-x: clip; } /* 裝飾超出畫面寬度時不要冒出水平捲軸 */
+  .board { --dur: 0.18s; display: flex; flex-direction: column; align-items: center; overflow-x: clip; }
+  .board-main {
+    width: min(940px, 100%, max(300px, calc((100vh - 380px) * 1.4222)));
+    width: min(940px, 100%, max(300px, calc((100svh - 380px) * 1.4222)));
+    margin-top: 6px;
+  }
+  .stage {
+    --r: 14px;
+    position: relative; width: 100%; aspect-ratio: 1280 / 900; overflow: hidden;
+    border-radius: var(--r); background: #1b1b1b;
+    box-shadow: 0 18px 40px rgba(0, 0, 0, 0.16), 0 3px 8px rgba(0, 0, 0, 0.08);
+    cursor: zoom-in; touch-action: pan-y; user-select: none; -webkit-user-select: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .stage:focus { outline: none; }
+  .stage:focus-visible { outline: 2px solid var(--series-1); outline-offset: 4px; }
+  .stage img { position: absolute; inset: 0; display: block; width: 100%; height: 100%; object-fit: cover; opacity: 0; -webkit-user-drag: none; }
+  .half { position: absolute; left: 0; right: 0; height: 50%; overflow: hidden; background: var(--face); backface-visibility: hidden; }
+  .half.top { top: 0; border-radius: var(--r) var(--r) 0 0; transform-origin: 50% 100%; }
+  .half.bottom { bottom: 0; border-radius: 0 0 var(--r) var(--r); transform-origin: 50% 0; }
+  .half.leaf { z-index: 2; visibility: hidden; will-change: transform; }
+  .face { position: absolute; left: 0; right: 0; height: 200%; }
+  .half.top .face { top: 0; }
+  .half.bottom .face { bottom: 0; }
+  .shade { position: absolute; inset: 0; background: #000000; opacity: 0; pointer-events: none; }
+  .hinge { position: absolute; left: 0; right: 0; top: 50%; height: 2px; margin-top: -1px; background: rgba(0, 0, 0, 0.8); z-index: 3; pointer-events: none; }
+
+  .prog { visibility: hidden; height: 3px; margin-top: 14px; border-radius: 2px; background: var(--grid); overflow: hidden; }
+  .prog i { display: block; height: 100%; transform: scaleX(0); transform-origin: left center; }
+  .board.run .prog i { animation: board-prog var(--dur) linear forwards; }
+  .board.held .prog i { animation-play-state: paused; }
+  @keyframes board-prog { to { transform: scaleX(1); } }
+
+  /* 截圖上方同一列：左邊日期、右邊粉絲數，都是小翻頁牌 */
+  .readout { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; margin-bottom: 14px; }
+  .ro-group { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+  .ftile {
+    --r: 6px; --face: #2b2b2b;
+    position: relative; flex: none; width: 30px; height: 44px; perspective: 160px; border-radius: var(--r);
+    box-shadow: 0 2px 5px rgba(0, 0, 0, 0.18);
+    color: #f4f4f4; font: 600 32px/1 Bahnschrift, "DIN Alternate", "Arial Narrow", "Microsoft JhengHei", sans-serif;
+  }
+  .ftile .face { display: flex; align-items: center; justify-content: center; }
+  .ftile .hinge { height: 1px; margin-top: 0; background: rgba(0, 0, 0, 0.7); }
+  .ftile.cjk { width: 42px; margin-left: 6px; font: 600 24px/1 "Microsoft JhengHei", "Noto Sans TC", sans-serif; }
+  .ro-sep { font: 600 26px/1 Bahnschrift, "DIN Alternate", "Arial Narrow", sans-serif; color: var(--text-secondary); padding: 0 1px; }
+
+  .car-ctrl { display: flex; align-items: center; justify-content: center; gap: 12px; margin-top: 18px; }
+  .car-btn {
+    width: 40px; height: 40px; padding: 0; border-radius: 50%; cursor: pointer;
+    border: 1px solid var(--border); background: #ffffff; color: var(--text-primary);
+    display: inline-flex; align-items: center; justify-content: center;
+    transition: background 0.15s, transform 0.15s;
+  }
+  .car-btn:hover { background: var(--wash); }
+  .car-btn:active { transform: scale(0.93); }
+  .car-btn svg { width: 18px; height: 18px; }
+  .car-btn.play { width: 48px; height: 48px; background: var(--text-primary); border-color: var(--text-primary); color: #ffffff; }
+  .car-btn.play:hover { background: #3a3a3a; }
+  /* 自動播放時，播放鍵外圈一圈旋轉的光暈。::before 是光、::after 是按鈕本體，圖示疊在最上面 */
+  .fx-glow .car-btn.play { position: relative; isolation: isolate; background: transparent; border-color: transparent; }
+  .fx-glow .car-btn.play::before, .fx-glow .car-btn.play::after { content: ""; position: absolute; border-radius: 50%; z-index: -1; }
+  .fx-glow .car-btn.play::before {
+    inset: -5px; opacity: 0; filter: blur(9px); transition: opacity 0.5s;
+    background: conic-gradient(var(--series-1), var(--warm), var(--series-2), var(--warm), var(--series-1));
+  }
+  .fx-glow .car-btn.play::after { inset: 0; background: var(--text-primary); transition: background 0.15s; }
+  .fx-glow .car-btn.play:hover { background: transparent; }
+  .fx-glow .car-btn.play:hover::after { background: #3a3a3a; }
+  .fx-glow .board.playing .car-btn.play::before { opacity: 0.85; animation: glow-spin 3.2s linear infinite; }
+  @keyframes glow-spin { to { transform: rotate(1turn); } }
+  .car-btn:focus-visible, .chip:focus-visible { outline: 2px solid var(--series-1); outline-offset: 2px; }
+
+  .car-dates { position: relative; align-self: stretch; display: flex; gap: 6px; overflow-x: auto; padding: 14px 2px 6px; scrollbar-width: thin; }
+  .chip {
+    flex: none; width: 56px; padding: 7px 0; border-radius: 10px; cursor: pointer; text-align: center;
+    font: inherit; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1.3;
+    border: 1px solid var(--border); background: #ffffff; color: var(--text-primary);
+    transition: background 0.2s, border-color 0.2s, color 0.2s;
+  }
+  .chip:first-of-type { margin-left: auto; }
+  .chip:last-of-type { margin-right: auto; }
+  .chip:hover { background: var(--wash); }
+  .chip[aria-current="true"] { background: var(--text-primary); border-color: var(--text-primary); color: #ffffff; }
+
+  @media (max-width: 760px) {
+    .stage { --r: 10px; }
+    .ftile { --r: 4px; width: 22px; height: 32px; font-size: 23px; perspective: 120px; }
+    .ftile.cjk { width: 30px; font-size: 17px; margin-left: 4px; }
+    .ro-sep { font-size: 19px; }
+    .readout { gap: 10px 16px; }
+  }
+
+  /* table */
+  .table-wrap { position: relative; overflow-x: auto; border: 1px solid var(--border); border-radius: 16px; background: var(--surface); box-shadow: var(--shadow-card); }
+  table { border-collapse: collapse; width: 100%; font-size: 14px; font-variant-numeric: tabular-nums; }
+  th, td { padding: 7px 12px; text-align: right; white-space: nowrap; }
+  th { font-weight: 600; color: var(--text-secondary); font-size: 13px; background: var(--wash); }
+  thead tr:first-child th { text-align: center; }
+  th:first-child, td:first-child, th:nth-child(2), td:nth-child(2) { text-align: left; }
+  tbody tr + tr td { border-top: 1px solid var(--grid); }
+  td.dim { color: var(--text-secondary); }
+  td.grp, th.grp { border-left: 1px solid var(--grid); }
+  .foot { font-size: 13px; color: var(--text-secondary); margin: 8px 2px 0; }
+
+  /* lightbox */
+  .lb { position: fixed; inset: 0; z-index: 50; background: rgba(20, 20, 20, 0.9); display: flex; align-items: center; justify-content: center; gap: 8px; padding: 16px; }
+  .lb[hidden] { display: none; }
+  .lb figure { margin: 0; min-width: 0; text-align: center; }
+  .lb img { max-width: 100%; max-height: calc(100vh - 110px); border-radius: 6px; background: #ffffff; }
+  .lb figcaption { color: #efefef; font-size: 14px; margin-top: 10px; }
+  .lb button { font: inherit; background: rgba(255, 255, 255, 0.12); color: #ffffff; border: 0; border-radius: 999px; width: 44px; height: 44px; font-size: 24px; line-height: 1; cursor: pointer; flex: none; }
+  .lb button:hover { background: rgba(255, 255, 255, 0.24); }
+  .lb .lb-close { position: absolute; top: 14px; right: 14px; }
+  @media (max-width: 600px) { .lb .lb-prev, .lb .lb-next { position: absolute; bottom: 16px; } .lb .lb-prev { left: 16px; } .lb .lb-next { right: 16px; } }
+
+  /* ==================== 動態效果 ====================
+     每一組都掛在 <html> 的 fx-* class 底下，由 JS 裡的 FX 設定決定開或關。 */
+
+  /* 捲動進度條：頁面最上方，寬度跟著捲動位置 */
+  .scroll-progress { display: none; position: fixed; inset: 0 0 auto 0; height: 3px; z-index: 40; pointer-events: none; }
+  .fx-progress .scroll-progress { display: block; }
+  .scroll-progress i { display: block; height: 100%; transform: scaleX(0); transform-origin: 0 50%; background: linear-gradient(90deg, var(--series-1), var(--series-2)); }
+
+  /* 頁首柔光：三團模糊的色塊在標題後面緩慢飄動，往下淡出 */
+  .aurora {
+    display: none; position: absolute; inset: 0 0 auto 0; height: 460px; overflow: hidden; pointer-events: none; z-index: 0;
+    -webkit-mask-image: linear-gradient(#000 25%, transparent); mask-image: linear-gradient(#000 25%, transparent);
+  }
+  .fx-aurora .aurora { display: block; }
+  .aurora i { position: absolute; border-radius: 50%; filter: blur(72px); will-change: transform; }
+  .aurora i:nth-child(1) { width: 46vw; max-width: 620px; height: 320px; left: 0; top: -150px; background: var(--series-1); opacity: 0.26; animation: aurora-a 24s ease-in-out infinite alternate; }
+  .aurora i:nth-child(2) { width: 40vw; max-width: 540px; height: 300px; right: 2%; top: -130px; background: var(--series-2); opacity: 0.24; animation: aurora-b 28s ease-in-out infinite alternate; }
+  .aurora i:nth-child(3) { width: 36vw; max-width: 480px; height: 250px; left: 34%; top: -140px; background: var(--warm); opacity: 0.5; animation: aurora-c 32s ease-in-out infinite alternate; }
+  @keyframes aurora-a { to { transform: translate(16%, 30px) scale(1.12); } }
+  @keyframes aurora-b { to { transform: translate(-18%, 36px) scale(1.08); } }
+  @keyframes aurora-c { to { transform: translate(10%, 46px) scale(1.2); } }
+
+  /* 進場：區塊第一次捲進畫面時，從模糊、偏下的位置浮上來 */
+  .fx-reveal .rv {
+    opacity: 0; transform: translateY(20px) scale(0.985); filter: blur(6px);
+    transition: opacity 0.7s var(--ease-out) var(--d, 0ms), transform 0.8s var(--ease-out) var(--d, 0ms), filter 0.7s var(--ease-out) var(--d, 0ms);
+  }
+  .fx-reveal .rv.rv-plain { filter: none; } /* 小翻頁牌有 3D 透視，不加模糊 */
+  .fx-reveal .rv.in { opacity: 1; transform: none; filter: none; }
+  /* 截圖進場：外框由窄變寬、圓角由大變小，裡面的圖由近拉遠 */
+  .fx-reveal .rv .shot-btn { clip-path: inset(10% 14% round 28px); }
+  .fx-reveal .rv .shot-btn img { transform: scale(1.22); }
+  .fx-reveal .rv.in .shot-btn { clip-path: inset(0 round 10px); transition: clip-path 1.1s var(--ease-spring) calc(var(--d, 0ms) + 250ms); }
+  .fx-reveal .rv.in .shot-btn img { transform: none; transition: transform 1.3s var(--ease-out) calc(var(--d, 0ms) + 250ms); }
+  /* 淡綠色的底在數字跑完之後由左刷到右 */
+  .fx-reveal .rv .delta .mark { background-size: 0% 100%; }
+  .fx-reveal .rv.in .delta .mark { background-size: 100% 100%; transition: background-size 0.8s var(--ease-out) calc(var(--d, 0ms) + 1000ms); }
+
+  /* 折線圖：圖表第一次捲進畫面時，線從左畫到右，底色淡入，最後標記點彈出來 */
+  .fx-draw .chart .ln { stroke-dasharray: 1; stroke-dashoffset: 1; }
+  .fx-draw .chart .area { opacity: 0; }
+  .fx-draw .chart .pop { opacity: 0; }
+  .fx-draw .chart .pop-dot { transform-box: fill-box; transform-origin: center; transform: scale(0); }
+  .fx-draw .chart.in .ln { stroke-dashoffset: 0; transition: stroke-dashoffset 1.6s cubic-bezier(0.45, 0, 0.2, 1) 0.15s; }
+  .fx-draw .chart.in .area { opacity: 1; transition: opacity 0.9s ease 0.7s; }
+  .fx-draw .chart.in .pop { opacity: 1; transition: opacity 0.35s ease var(--pd, 1.7s); }
+  .fx-draw .chart.in .pop-dot { transform: scale(1); transition: opacity 0.2s ease var(--pd, 1.7s), transform 0.55s var(--ease-spring) var(--pd, 1.7s); }
+
+  /* 日期列景深：目前那一天最清楚，離得越遠越淡、越小；兩端淡出 */
+  .fx-depth .car-dates {
+    -webkit-mask-image: linear-gradient(90deg, transparent, #000 44px, #000 calc(100% - 44px), transparent);
+    mask-image: linear-gradient(90deg, transparent, #000 44px, #000 calc(100% - 44px), transparent);
+  }
+  .fx-depth .chip {
+    opacity: calc(1 - min(var(--dist, 0), 7) * 0.08); transform: scale(calc(1 - min(var(--dist, 0), 7) * 0.012));
+    transition: background 0.2s, border-color 0.2s, color 0.2s, opacity 0.35s, transform 0.35s var(--ease-out);
+  }
+  .fx-depth .chip:hover, .fx-depth .chip:focus-visible { opacity: 1; }
+
+  @media (prefers-reduced-motion: reduce) {
+    .aurora i { animation: none; }
+    .card, .shot-btn img, .hl, .chip { transition: none; }
+    .tooltip { transition: opacity 0.08s; }
+  }
+  /* 列印或轉 PDF：不要裝飾，所有內容直接顯示 */
+  @media print {
+    html, body { background: #ffffff; }
+    .aurora, .scroll-progress { display: none !important; }
+    .rv, .chart .area, .chart .pop { opacity: 1 !important; transform: none !important; filter: none !important; }
+    .chart .ln { stroke-dashoffset: 0 !important; }
+    .shot-btn { clip-path: none !important; }
+    .shot-btn img { transform: none !important; }
+    .delta .mark { background-size: 100% 100% !important; }
+  }
+</style>
+</head>
+<body>
+<div class="scroll-progress" aria-hidden="true"><i></i></div>
+<div class="aurora" aria-hidden="true"><i></i><i></i><i></i></div>
+<div class="wrap">
+  <header>
+    <h1>Instagram粉絲追蹤人數監測數據分析</h1>
+    <p class="sub" id="subtitle"></p>
+    <p class="sub" id="subtitle-accounts"></p>
+  </header>
+
+  <section aria-labelledby="h-summary">
+    <div class="sec-head"><h2 id="h-summary">總覽</h2></div>
+    <div class="grid2" id="summary"></div>
+  </section>
+
+  <section aria-labelledby="h-followers">
+    <div class="sec-head">
+      <h2 id="h-followers">粉絲數走勢圖</h2>
+      <p class="note">（滑鼠可移至圖表上查看每日變化）</p>
+    </div>
+    <div class="grid2" id="followers"></div>
+  </section>
+
+  <section aria-labelledby="h-posts">
+    <div class="sec-head">
+      <h2 id="h-posts">貼文數</h2>
+      <p class="note">（累計的貼文數）</p>
+    </div>
+    <div class="grid2" id="posts"></div>
+  </section>
+
+  <section aria-labelledby="h-gallery">
+    <div class="sec-head"><h2 id="h-gallery">每日截圖</h2></div>
+    <div class="tabs" role="tablist" id="tabs"></div>
+    <div class="board" id="board" role="region" aria-roledescription="輪播" aria-label="每日截圖">
+      <div class="board-main">
+        <div class="readout" id="readout"></div>
+        <div class="stage" id="stage" role="button" tabindex="0"></div>
+        <div class="prog" aria-hidden="true"><i id="prog-bar"></i></div>
+      </div>
+      <div class="car-ctrl">
+        <button class="car-btn" type="button" id="car-prev" aria-label="前一天"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+        <button class="car-btn play" type="button" id="car-play"></button>
+        <button class="car-btn" type="button" id="car-next" aria-label="後一天"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+      </div>
+      <div class="car-dates" id="car-dates" role="group" aria-label="選擇日期"></div>
+      <div class="sr-only" id="car-live" aria-live="polite" aria-atomic="true"></div>
+    </div>
+  </section>
+
+  <section aria-labelledby="h-table">
+    <div class="sec-head">
+      <h2 id="h-table">每日監測時間戳記</h2>
+      <p class="note">（括號內是與前一天相比的粉絲數增減）</p>
+    </div>
+    <div class="table-wrap"><table id="table"></table></div>
+    <p class="foot" id="table-foot"></p>
+  </section>
+</div>
+
+<div class="lb" id="lb" hidden role="dialog" aria-modal="true" aria-label="截圖檢視">
+  <button class="lb-close" type="button" aria-label="關閉">×</button>
+  <button class="lb-prev" type="button" aria-label="上一張">‹</button>
+  <figure><img alt=""><figcaption></figcaption></figure>
+  <button class="lb-next" type="button" aria-label="下一張">›</button>
+</div>
+
+<noscript><p style="padding:16px">這份報告需要開啟 JavaScript 才能顯示。</p></noscript>
+
+<!-- 原始資料：shots/metrics.csv（產生報告時嵌入） -->
+<script type="text/csv" id="metrics-csv">
+date,time,account,platform,status,posts,followers,following
+2026-11-17,17:29:36,13akers.dozenn,ig,ok,9,270,15
+2026-11-17,17:29:36,13akers.dozenn,threads,ok,,14,
+2026-11-17,17:29:36,goodlife_in_chimei,ig,ok,1241,2297,3
+2026-11-17,17:39:30,goodlife_in_chimei,ig,ok,1241,2297,3
+2026-11-17,17:41:45,goodlife_in_chimei,ig,ok,1241,2298,3
+2026-11-17,17:46:25,goodlife_in_chimei,ig,ok,1241,2299,3
+2026-11-17,17:46:25,13akers.dozenn,ig,ok,9,270,15
+2026-11-18,09:03:27,goodlife_in_chimei,ig,ok,1241,2302,3
+2026-11-18,09:03:27,13akers.dozenn,ig,ok,9,270,15
+2026-11-19,09:01:35,goodlife_in_chimei,ig,ok,1242,2305,3
+2026-11-19,09:01:35,13akers.dozenn,ig,ok,12,274,15
+2026-11-20,09:02:36,goodlife_in_chimei,ig,ok,1243,2307,3
+2026-11-20,09:02:36,13akers.dozenn,ig,ok,12,275,15
+2026-11-21,09:08:51,goodlife_in_chimei,ig,ok,1243,2307,3
+2026-11-21,09:08:51,13akers.dozenn,ig,ok,15,276,15
+2026-11-22,13:58:49,goodlife_in_chimei,ig,ok,1244,2310,3
+2026-11-22,13:58:49,13akers.dozenn,ig,ok,15,277,15
+2026-11-23,09:02:34,goodlife_in_chimei,ig,ok,1244,2311,3
+2026-11-23,09:02:34,13akers.dozenn,ig,ok,18,280,15
+2026-11-24,09:00:32,goodlife_in_chimei,ig,ok,1245,2341,3
+2026-11-24,09:00:32,13akers.dozenn,ig,ok,18,281,15
+2026-11-25,09:09:39,goodlife_in_chimei,ig,ok,1246,2344,3
+2026-11-25,09:09:39,13akers.dozenn,ig,ok,21,283,15
+2026-11-26,09:02:54,goodlife_in_chimei,ig,ok,1247,2348,3
+2026-11-26,09:02:54,13akers.dozenn,ig,ok,21,285,15
+2026-11-27,09:07:29,goodlife_in_chimei,ig,ok,1248,2354,3
+2026-11-27,09:07:29,13akers.dozenn,ig,ok,24,285,15
+2026-11-28,09:07:05,goodlife_in_chimei,ig,ok,1249,2356,3
+2026-11-28,09:07:05,13akers.dozenn,ig,ok,27,284,15
+2026-11-29,09:04:03,goodlife_in_chimei,ig,ok,1250,2356,3
+2026-11-29,09:04:03,13akers.dozenn,ig,ok,28,285,15
+2026-11-30,09:08:15,goodlife_in_chimei,ig,ok,1250,2358,3
+2026-11-30,09:08:15,13akers.dozenn,ig,ok,28,285,15
+2026-12-01,09:08:23,goodlife_in_chimei,ig,ok,1251,2358,3
+2026-12-01,09:08:23,13akers.dozenn,ig,ok,29,286,15
+2026-12-02,09:07:19,goodlife_in_chimei,ig,ok,1251,2358,3
+2026-12-02,09:07:19,13akers.dozenn,ig,ok,29,288,15
+2026-12-03,09:07:16,goodlife_in_chimei,ig,ok,1252,2361,3
+2026-12-03,09:07:16,13akers.dozenn,ig,ok,29,288,15
+2026-12-04,09:09:08,goodlife_in_chimei,ig,ok,1253,2364,3
+2026-12-04,09:09:08,13akers.dozenn,ig,ok,30,288,15
+2026-12-05,09:01:23,goodlife_in_chimei,ig,ok,1254,2367,3
+2026-12-05,09:01:23,13akers.dozenn,ig,ok,30,288,15
+2026-12-06,09:01:45,goodlife_in_chimei,ig,ok,1255,2369,3
+2026-12-06,09:01:45,13akers.dozenn,ig,ok,31,288,15
+2026-12-07,09:02:40,goodlife_in_chimei,ig,ok,1256,2371,3
+2026-12-07,09:02:40,13akers.dozenn,ig,ok,31,289,15
+2026-12-08,09:02:28,goodlife_in_chimei,ig,ok,1257,2375,3
+2026-12-08,09:02:28,13akers.dozenn,ig,ok,31,289,15
+2026-12-09,09:08:27,goodlife_in_chimei,ig,ok,1259,2376,3
+2026-12-09,09:08:27,13akers.dozenn,ig,ok,31,289,15
+2026-12-10,09:01:10,goodlife_in_chimei,ig,ok,1260,2379,3
+2026-12-10,09:01:10,13akers.dozenn,ig,ok,32,461,15
+2026-12-11,09:08:20,goodlife_in_chimei,ig,ok,1262,2428,3
+2026-12-11,09:08:20,13akers.dozenn,ig,ok,32,506,15
+2026-12-12,09:06:56,goodlife_in_chimei,ig,ok,1263,2442,3
+2026-12-12,09:06:56,13akers.dozenn,ig,ok,33,518,15
+</script>
+
+<script>
+(() => {
+  'use strict';
+
+  // ---------- 設定 ----------
+  const ACCOUNTS = [
+    { id: 'goodlife_in_chimei', name: '奇美家電', handle: '@goodlife_in_chimei', cssVar: '--series-1', logo: 'logos/chimei.png', logoH: 22 },
+    { id: '13akers.dozenn', name: '13aker’s Dozen', handle: '@13akers.dozenn', cssVar: '--series-2', logo: 'logos/bakers-dozen.png', logoH: 44 },
+  ];
+  const FOLLOWER_STEP = 50; // 粉絲數走勢圖 Y 軸每一格代表幾位粉絲（兩個帳號用同一個單位）
+  const WEEKDAYS = ['日', '一', '二', '三', '四', '五', '六'];
+  const NS = 'http://www.w3.org/2000/svg';
+
+  // ---------- 視覺效果 ----------
+  // 想關掉哪一個就改成 false。系統開了「減少動態效果」時，會自己動的那幾個自動關閉
+  const FX = {
+    progress: true,   // 頁面最上方的捲動進度條
+    aurora: true,     // 標題後面緩慢飄動的柔光
+    reveal: true,     // 區塊捲進畫面時浮現、截圖由近拉遠
+    countUp: true,    // 數字從起點跑到實際值
+    draw: true,       // 折線圖捲進畫面時從左畫到右
+    highlight: true,  // 分頁、日期列、表格列的選取底色用滑的
+    depth: true,      // 日期列：離目前日期越遠越淡
+    glow: true,       // 自動播放時，播放鍵外圈旋轉的光暈
+  };
+  const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const FX_MOTION = ['reveal', 'countUp', 'draw', 'glow']; // 會自己動、不是使用者操作觸發的
+  const fxOn = k => FX[k] && !(reduceMotion && FX_MOTION.includes(k));
+  for (const k of Object.keys(FX)) document.documentElement.classList.toggle('fx-' + k.toLowerCase(), fxOn(k));
+
+  // 元素第一次捲進畫面時呼叫一次 cb
+  function onSeen(el, cb, threshold = 0.15) {
+    if (!('IntersectionObserver' in window)) { cb(); return; }
+    const io = new IntersectionObserver(entries => {
+      if (entries.some(e => e.isIntersecting)) { io.disconnect(); cb(); }
+    }, { threshold });
+    io.observe(el);
+  }
+
+  // 會跑的數字：先顯示起點，等所在區塊捲進畫面再跑到實際值。
+  // 用臨界阻尼的彈簧：先快後慢、不會衝過頭，畫面上不會閃過比實際更大的數字
+  const SPRING_W = 7; // 彈簧角頻率；越大越快，7 大約 1 秒到位
+  const counters = [];
+  function counter(to, format, from = 0) {
+    const animate = fxOn('countUp') && from !== to;
+    const el = h('span', { text: format(animate ? from : to) });
+    if (animate) counters.push({ el, from, to, format, started: false });
+    return el;
+  }
+  function runCounters(root, delay = 0) {
+    for (const c of counters) {
+      if (c.started || !root.contains(c.el)) continue;
+      c.started = true;
+      let t0 = null;
+      const tick = now => {
+        if (t0 == null) t0 = now + delay;
+        const t = Math.max(0, now - t0) / 1000;
+        const rest = (1 + SPRING_W * t) * Math.exp(-SPRING_W * t); // 還剩多少比例沒跑完
+        if (rest < 0.002) { c.el.textContent = c.format(c.to); return; }
+        c.el.textContent = c.format(c.to - (c.to - c.from) * rest);
+        requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    }
+  }
+
+  // 選取底色：一塊絕對定位的色塊，滑到 target 的位置並變成它的大小
+  function makeHighlight(container) {
+    const el = h('i', { class: 'hl', 'aria-hidden': 'true' });
+    container.prepend(el);
+    let target = null;
+    const place = animate => {
+      if (!target) return;
+      if (!animate) el.style.transition = 'none';
+      el.style.opacity = '1';
+      el.style.width = target.offsetWidth + 'px';
+      el.style.height = target.offsetHeight + 'px';
+      el.style.transform = `translate(${target.offsetLeft}px, ${target.offsetTop}px)`;
+      if (!animate) { void el.offsetWidth; el.style.transition = ''; }
+    };
+    if ('ResizeObserver' in window) new ResizeObserver(() => place(false)).observe(container);
+    return {
+      el,
+      to(t, animate = true) {
+        const first = !target;
+        target = t;
+        place(animate && !first && !reduceMotion);
+      },
+    };
+  }
+
+  // ---------- 小工具 ----------
+  const fmt = n => n.toLocaleString('en-US');
+  const whole = v => fmt(Math.round(v)); // 數字跑動途中會有小數，顯示時取整數
+  const signed = n => (n > 0 ? '+' + fmt(n) : n < 0 ? '−' + fmt(-n) : '±0');
+  const md = d => `${+d.slice(5, 7)}/${+d.slice(8, 10)}`;
+  const dow = d => {
+    const [y, m, dd] = d.split('-').map(Number);
+    return WEEKDAYS[new Date(Date.UTC(y, m - 1, dd)).getUTCDay()];
+  };
+  const dayLabel = d => `${md(d)}（${dow(d)}）`;
+
+  function h(tag, attrs = {}, ...kids) {
+    const e = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs)) {
+      if (k === 'class') e.className = v;
+      else if (k === 'text') e.textContent = v;
+      else e.setAttribute(k, v);
+    }
+    for (const c of kids) if (c != null) e.append(c);
+    return e;
+  }
+  function s(tag, attrs, parent) {
+    const e = document.createElementNS(NS, tag);
+    for (const [k, v] of Object.entries(attrs || {})) e.setAttribute(k, v);
+    if (parent) parent.appendChild(e);
+    return e;
+  }
+  function stext(parent, attrs, text) {
+    const t = s('text', attrs, parent);
+    t.textContent = text;
+    return t;
+  }
+  function niceRange(min, max, target = 4) {
+    if (min === max) { min -= 1; max += 1; }
+    const raw = (max - min) / target;
+    const mag = 10 ** Math.floor(Math.log10(raw));
+    const step = Math.max(1, [1, 2, 5, 10].map(k => k * mag).find(x => x >= raw));
+    return [Math.floor(min / step) * step, Math.ceil(max / step) * step, step];
+  }
+
+  // 固定刻度間距：上下界各自對齊到 step 的倍數
+  function fixedRange(min, max, step) {
+    const lo = Math.floor(min / step) * step;
+    const hi = Math.max(lo + step, Math.ceil(max / step) * step);
+    return [lo, hi, step];
+  }
+
+  // ---------- 資料 ----------
+  const csv = document.getElementById('metrics-csv').textContent.trim();
+  const [headLine, ...lines] = csv.split(/\r?\n/);
+  const cols = headLine.split(',');
+  const rows = lines.filter(Boolean).map(l => {
+    const v = l.split(',');
+    return Object.fromEntries(cols.map((c, i) => [c, (v[i] ?? '').trim()]));
+  });
+  const num = x => (x === '' || x == null ? null : Number(x));
+  const igRows = rows.filter(r => r.platform === 'ig');
+  const dates = [...new Set(igRows.map(r => r.date))].sort();
+
+  const rootStyle = getComputedStyle(document.documentElement);
+  for (const a of ACCOUNTS) {
+    a.hex = rootStyle.getPropertyValue(a.cssVar).trim();
+    const byDate = new Map();
+    // 同一天跑了好幾次（11/17 測試）→ 取當天最後一筆
+    for (const r of igRows) {
+      if (r.account === a.id && r.status === 'ok') {
+        byDate.set(r.date, { date: r.date, time: r.time, followers: num(r.followers), posts: num(r.posts), following: num(r.following) });
+      }
+    }
+    a.days = dates.map(d => byDate.get(d) || { date: d, time: null, followers: null, posts: null, following: null });
+    a.days.forEach((x, i) => {
+      const p = i ? a.days[i - 1] : null;
+      x.dF = p && p.followers != null && x.followers != null ? x.followers - p.followers : null;
+      x.dP = p && p.posts != null && x.posts != null ? x.posts - p.posts : null;
+    });
+    const valid = a.days.filter(x => x.followers != null);
+    a.first = valid[0];
+    a.last = valid[valid.length - 1];
+    a.netF = a.last.followers - a.first.followers;
+    a.netP = a.last.posts - a.first.posts;
+    a.perDay = a.netF / (valid.length - 1);
+    const deltas = a.days.filter(x => x.dF != null);
+    a.best = deltas.reduce((b, x) => (x.dF > b.dF ? x : b), deltas[0]);
+    a.shot = d => `${d}/${a.id}_ig.png`;
+  }
+
+  // ---------- 標題 ----------
+  const ymd = d => d.replaceAll('-', '/');
+  document.getElementById('subtitle').textContent =
+    `統計自${ymd(dates[0])}~${ymd(dates[dates.length - 1])}截止 共${dates.length}天`;
+  document.getElementById('subtitle-accounts').textContent = ACCOUNTS.map(a => a.handle).join('、');
+
+  // ---------- 總覽 ----------
+  const summary = document.getElementById('summary');
+  for (const a of ACCOUNTS) {
+    const pct = (a.netF / a.first.followers * 100).toFixed(1);
+    const tile = (label, value, delta, up) =>
+      h('div', { class: 'tile' },
+        h('div', { class: 'label', text: label }),
+        h('div', { class: 'value' }, value),
+        h('div', { class: 'delta' + (up ? ' up' : '') }, up ? h('span', { class: 'mark', text: delta }) : delta));
+    // 跑動途中經過 0 時不要閃一下「±0」，沿用終點的正負號
+    const bestSigned = v => { const r = Math.round(v); return r === 0 && a.best.dF !== 0 ? (a.best.dF > 0 ? '+0' : '−0') : signed(r); };
+    const pair = [a.first, a.last]; // 左：第一天，右：最後一天
+    const shots = pair.map(d => shotItem(a, d));
+    summary.append(h('div', { class: 'card', style: `--accent:${a.hex}` },
+      brandLogo(a),
+      cardTitle(a),
+      h('div', { class: 'tiles' },
+        tile('粉絲人數', counter(a.last.followers, whole), `${signed(a.netF)}（${a.netF >= 0 ? '+' : ''}${pct}%）`, a.netF > 0),
+        tile('貼文數', counter(a.last.posts, whole), `${signed(a.netP)} 篇`, false),
+        tile('平均每天增粉', counter(a.perDay, v => (a.perDay >= 0 ? '+' : '') + v.toFixed(1)), `${dates.length - 1} 天平均`, false),
+        tile('單日最多', counter(a.best.dF, bestSigned), dayLabel(a.best.date), false)),
+      h('div', { class: 'compare' }, ...pair.map((d, k) => shotButton(a, d, shots, k)))));
+  }
+
+  // logo 圖檔放在同資料夾的 logos/；圖檔不見時整列拿掉，不顯示破圖
+  function brandLogo(a) {
+    if (!a.logo) return null;
+    const img = h('img', { src: a.logo, alt: `${a.name} logo`, style: `height:${a.logoH}px` });
+    const row = h('div', { class: 'brand' }, img);
+    img.addEventListener('error', () => row.remove());
+    return row;
+  }
+
+  function cardTitle(a) {
+    return h('h3', {},
+      h('span', { class: 'key', style: `background:${a.hex}` }),
+      h('span', { text: a.name }),
+      h('a', { href: `https://www.instagram.com/${a.id}/`, target: '_blank', rel: 'noopener', title: `在 Instagram 開啟 ${a.handle}`, text: a.handle }));
+  }
+
+  // ---------- tooltip ----------
+  function makeTip(host) {
+    const t = h('div', { class: 'tooltip', 'aria-hidden': 'true' });
+    host.appendChild(t);
+    return {
+      show(px, py, nodes) {
+        t.replaceChildren(...nodes);
+        // 剛出現時直接到位；已經顯示著的時候才用滑的跟上（CSS transition）
+        const fresh = t.style.opacity !== '1';
+        if (fresh) t.style.transition = 'none';
+        const hw = host.clientWidth, tw = t.offsetWidth, th = t.offsetHeight;
+        let left = px + 14;
+        if (left + tw > hw) left = px - 14 - tw;
+        t.style.left = Math.max(0, left) + 'px';
+        t.style.top = Math.max(0, py - th - 12) + 'px';
+        if (fresh) { void t.offsetWidth; t.style.transition = ''; }
+        t.style.opacity = '1';
+      },
+      hide() { t.style.opacity = '0'; },
+    };
+  }
+  const tipRow = (a, value, unit) =>
+    h('div', { class: 't-row' },
+      h('span', { class: 't-line', style: `background:${a.hex}` }),
+      h('span', { class: 't-val', text: value }),
+      h('span', { class: 't-sub', text: unit }));
+  const tipDate = d => h('div', { class: 't-date', text: dayLabel(d.date) + (d.time ? ' ' + d.time.slice(0, 5) : '') });
+
+  // delay：進場時等線畫完才彈出來（秒）
+  function dot(svg, x, y, color, delay) {
+    return s('circle', { cx: x, cy: y, r: 4, fill: color, stroke: '#ffffff', 'stroke-width': 2, class: 'pop pop-dot', style: `--pd:${delay}s` }, svg);
+  }
+
+  // ---------- 折線圖（單一序列） ----------
+  function lineChart(host, a, field, o) {
+    const tip = makeTip(host);
+    const n = a.days.length;
+    const vals = a.days.map(d => d[field]);
+    const valid = vals.map((v, i) => [v, i]).filter(([v]) => v != null);
+    let lastW = 0, idx = null;
+    // 進場動畫只在圖表第一次捲進畫面時播一次：host 加上 .in 之後，CSS 才把線畫出來
+    let seen = false;
+    if (fxOn('draw')) onSeen(host, () => { seen = true; if (host.querySelector('svg')) host.classList.add('in'); }, 0.3);
+
+    function render() {
+      const W = Math.floor(host.clientWidth);
+      if (!W || W === lastW) return;
+      lastW = W;
+      host.querySelector('svg')?.remove();
+      const H = 230, m = { t: 26, r: 58, b: 30, l: 50 };
+      const pw = W - m.l - m.r, ph = H - m.t - m.b;
+      const vs = valid.map(([v]) => v);
+      const [lo, hi, step] = o.step
+        ? fixedRange(Math.min(...vs), Math.max(...vs), o.step)
+        : niceRange(Math.min(...vs), Math.max(...vs));
+      const X = i => m.l + (n > 1 ? (i * pw) / (n - 1) : pw / 2);
+      const Y = v => m.t + ph - ((v - lo) / (hi - lo)) * ph;
+      const [v0, i0] = valid[0], [vN, iN] = valid[valid.length - 1];
+
+      const svg = s('svg', { viewBox: `0 0 ${W} ${H}`, width: W, height: H, tabindex: 0, role: 'img', 'aria-label': o.aria });
+      host.prepend(svg);
+      for (let t = lo; t <= hi + 1e-9; t += step) {
+        const yy = Math.round(Y(t)) + 0.5;
+        s('line', { x1: m.l, x2: W - m.r, y1: yy, y2: yy, class: t === lo ? 'axis' : 'grid' }, svg);
+        stext(svg, { x: m.l - 8, y: yy + 4, 'text-anchor': 'end', class: 'tick' }, fmt(t));
+      }
+      a.days.forEach((d, i) => {
+        if (i % 7 === 0) stext(svg, { x: X(i), y: H - 8, 'text-anchor': 'middle', class: 'tick' }, md(d.date));
+      });
+
+      const pathD = valid.map(([v, i], k) => `${k ? 'L' : 'M'}${X(i).toFixed(1)},${Y(v).toFixed(1)}`).join('');
+      s('path', { d: `${pathD}L${X(iN).toFixed(1)},${m.t + ph}L${X(i0).toFixed(1)},${m.t + ph}Z`, fill: a.hex, 'fill-opacity': 0.1, stroke: 'none', class: 'area' }, svg);
+      // pathLength=1：不管線實際多長，虛線偏移 1 就是整條藏起來、0 就是整條畫完
+      s('path', { d: pathD, fill: 'none', stroke: a.hex, 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round', class: 'ln', pathLength: 1 }, svg);
+
+      if (o.annotate) {
+        const ai = o.annotate.i, av = vals[ai];
+        dot(svg, X(ai), Y(av), a.hex, 1.7);
+        // 粉絲數是往右上升的線：標註放在點的右下方（只有淡底色的地方），才不會壓到線；
+        // 太靠近底部時改放左上方
+        const below = Y(av) + 18 <= m.t + ph - 4;
+        const label = stext(svg, { x: X(ai) + 8, y: Y(av) + 18, 'text-anchor': 'start', class: 'anno pop', style: '--pd:1.8s' }, o.annotate.text);
+        // 卡片左右各留 18px；標註最多凸出圖表 12px，再多就會貼到卡片邊框，這時也改放左上方
+        const fits = X(ai) + 8 + label.getComputedTextLength() <= W + 12;
+        if (!below || !fits) {
+          label.setAttribute('x', X(ai) - 8);
+          label.setAttribute('y', Y(av) - 10);
+          label.setAttribute('text-anchor', 'end');
+        }
+      }
+      dot(svg, X(iN), Y(vN), a.hex, 1.9);
+      stext(svg, { x: X(iN) + 10, y: Y(vN) + 4, class: 'endlabel pop', style: '--pd:2s' }, fmt(vN));
+
+      const ch = s('g', { visibility: 'hidden' }, svg);
+      const chLine = s('line', { y1: m.t, y2: m.t + ph, class: 'cross' }, ch);
+      const chDot = s('circle', { r: 5, fill: a.hex, stroke: '#ffffff', 'stroke-width': 2 }, ch);
+      const showAt = i => {
+        if (vals[i] == null) return;
+        idx = i;
+        const xx = X(i), yy = Y(vals[i]);
+        for (const [k, v] of [['x1', xx], ['x2', xx]]) chLine.setAttribute(k, v);
+        chDot.setAttribute('cx', xx);
+        chDot.setAttribute('cy', yy);
+        ch.setAttribute('visibility', 'visible');
+        tip.show(xx, yy, o.tip(a.days[i]));
+      };
+      const hide = () => { ch.setAttribute('visibility', 'hidden'); tip.hide(); };
+      const ov = s('rect', { x: m.l - 12, y: 0, width: pw + 24, height: m.t + ph, fill: 'transparent' }, svg);
+      ov.addEventListener('pointermove', e => {
+        const r = svg.getBoundingClientRect();
+        const px = (e.clientX - r.left) * (W / r.width);
+        showAt(Math.max(0, Math.min(n - 1, Math.round(((px - m.l) * (n - 1)) / pw))));
+      });
+      ov.addEventListener('pointerleave', hide);
+      svg.addEventListener('focus', () => showAt(idx ?? iN));
+      svg.addEventListener('blur', hide);
+      svg.addEventListener('keydown', e => {
+        if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+          e.preventDefault();
+          showAt(Math.max(0, Math.min(n - 1, (idx ?? iN) + (e.key === 'ArrowRight' ? 1 : -1))));
+        } else if (e.key === 'Escape') hide();
+      });
+      // 已經捲進畫面、但圖才剛畫好：等一個畫格讓「藏起來」的樣式先生效，再開始畫
+      if (seen && !host.classList.contains('in')) requestAnimationFrame(() => host.classList.add('in'));
+    }
+    new ResizeObserver(render).observe(host);
+  }
+
+  // ---------- 圖表卡片 ----------
+  // big = { from, to, unit }：帳號放名稱下面第二行，「起點 → 終點」放大擺在右上角
+  function chartCard(parentId, a, big, build) {
+    const host = h('div', { class: 'chart' });
+    document.getElementById(parentId).append(h('div', { class: 'card', style: `--accent:${a.hex}` }, cardHead(a, big), host));
+    build(host);
+  }
+  function cardHead(a, big) {
+    return h('div', { class: 'card-head' },
+      h('div', {},
+        h('h3', {}, h('span', { class: 'key', style: `background:${a.hex}` }), h('span', { text: a.name })),
+        h('a', { class: 'handle', href: `https://www.instagram.com/${a.id}/`, target: '_blank', rel: 'noopener', title: `在 Instagram 開啟 ${a.handle}`, text: a.handle })),
+      h('div', { class: 'headline' }, `${fmt(big.from)} → `, counter(big.to, whole, big.from), h('span', { class: 'unit', text: big.unit })));
+  }
+
+  for (const a of ACCOUNTS) {
+    chartCard('followers', a, { from: a.first.followers, to: a.last.followers, unit: '位粉絲' }, host =>
+      lineChart(host, a, 'followers', {
+        aria: `${a.name} 粉絲數，${md(a.first.date)} ${fmt(a.first.followers)} 位，到 ${md(a.last.date)} ${fmt(a.last.followers)} 位`,
+        step: FOLLOWER_STEP,
+        annotate: { i: a.days.indexOf(a.best), text: `單日最多 ${signed(a.best.dF)}` },
+        tip: d => [tipDate(d), tipRow(a, fmt(d.followers), '位粉絲'),
+          h('div', { class: 't-sub', text: d.dF == null ? '第一天' : `比前一天 ${signed(d.dF)}` })],
+      }));
+  }
+  for (const a of ACCOUNTS) {
+    chartCard('posts', a, { from: a.first.posts, to: a.last.posts, unit: '篇' }, host =>
+      lineChart(host, a, 'posts', {
+        aria: `${a.name} 貼文數，${fmt(a.first.posts)} 篇到 ${fmt(a.last.posts)} 篇`,
+        tip: d => [tipDate(d), tipRow(a, fmt(d.posts), '篇貼文'),
+          h('div', { class: 't-sub', text: d.dP == null ? '第一天' : `比前一天 ${signed(d.dP)}` })],
+      }));
+  }
+
+  // ---------- 截圖 ----------
+  function shotItem(a, d) {
+    return { src: a.shot(d.date), caption: `${a.name}　${dayLabel(d.date)}　${fmt(d.followers)} 位粉絲 · ${fmt(d.posts)} 篇貼文` };
+  }
+
+  // 只有圖、沒有文字；日期放在滑鼠提示，點一下用燈箱放大（燈箱裡有日期與粉絲數）
+  function shotButton(a, d, list, index) {
+    const img = h('img', { src: a.shot(d.date), alt: `${a.name} ${dayLabel(d.date)} 的 IG 個人檔案截圖`, width: 1280, height: 900 });
+    const btn = h('button', { class: 'shot-btn', type: 'button', title: `${dayLabel(d.date)}，點一下放大` }, img);
+    btn.addEventListener('click', () => openLightbox(list, index, btn));
+    return btn;
+  }
+
+  // ---------- 每日截圖：截圖疊化，日期與粉絲數用小翻頁牌 ----------
+  const board = document.getElementById('board');
+  const stageEl = document.getElementById('stage');
+  const readout = document.getElementById('readout');
+  const progBar = document.getElementById('prog-bar');
+  const strip = document.getElementById('car-dates');
+  const liveEl = document.getElementById('car-live');
+  const playBtn = document.getElementById('car-play');
+  const tabs = document.getElementById('tabs');
+  const tabHl = makeHighlight(tabs);   // 分頁的選取底色
+  const chipHl = makeHighlight(strip); // 日期列的選取底色
+  const ICON_PAUSE = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6.5" y="5" width="4" height="14" rx="1" fill="currentColor"/><rect x="13.5" y="5" width="4" height="14" rx="1" fill="currentColor"/></svg>';
+  const ICON_PLAY = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13a1 1 0 0 0 1.5.86l11-6.5a1 1 0 0 0 0-1.72l-11-6.5A1 1 0 0 0 8 5.5z" fill="currentColor"/></svg>';
+  const FLIP_MS = 320;      // 小翻頁牌：一般翻一頁
+  const FAST_MS = 90;       // 小翻頁牌：跳好幾天時中間快速翻過的頁
+  const FADE_MS = 360;      // 截圖：疊化到下一張的時間
+  const EASE_FALL = 'cubic-bezier(0.55, 0, 0.9, 0.5)'; // 越倒越快
+  const pad2 = n => String(n).padStart(2, '0');
+
+  // 一片翻頁牌 = 上下兩個固定半片 + 兩片會翻的葉片；內容用 render(face, value) 畫
+  function makeUnit(host, render) {
+    const part = (pos, leaf) => {
+      const face = h('div', { class: 'face' });
+      const shade = h('div', { class: 'shade' });
+      const el = h('div', { class: `half ${pos}${leaf ? ' leaf' : ''}` }, face, shade);
+      host.append(el);
+      return { el, face, shade, val: undefined };
+    };
+    const u = { render, value: undefined, topS: part('top'), botS: part('bottom'), leafT: part('top', true), leafB: part('bottom', true) };
+    host.append(h('div', { class: 'hinge' }));
+    return u;
+  }
+  function paint(u, p, v) { if (p.val !== v) { p.val = v; u.render(p.face, v); } }
+  function setUnit(u, v) { paint(u, u.topS, v); paint(u, u.botS, v); u.value = v; }
+
+  // dir > 0：往後一天，上半片往前倒下、下半片落下；dir < 0：倒過來翻
+  function flipUnit(u, to, dir, ms, bounce) {
+    const from = u.value;
+    if (from === to) return null;
+    u.value = to;
+    if (ms <= 0) { setUnit(u, to); return null; }
+    const t1 = Math.round(ms * 0.42), t2 = ms - t1;
+    const fwd = dir > 0;
+    const first = fwd ? u.leafT : u.leafB, second = fwd ? u.leafB : u.leafT;
+    const revealed = fwd ? u.topS : u.botS, covered = fwd ? u.botS : u.topS;
+    const out = fwd ? -90 : 90, inn = fwd ? 90 : -90; // 負的往觀看者倒（上半片）、正的往觀看者翹（下半片）
+    paint(u, revealed, to); paint(u, covered, from);
+    paint(u, first, from); paint(u, second, to);
+    first.el.style.visibility = 'visible';
+    second.el.style.visibility = 'hidden';
+    const parts = [u.topS, u.botS, u.leafT, u.leafB];
+    return (async () => {
+      const a1 = first.el.animate([{ transform: 'rotateX(0deg)' }, { transform: `rotateX(${out}deg)` }], { duration: t1, easing: EASE_FALL, fill: 'forwards' });
+      first.shade.animate([{ opacity: 0 }, { opacity: 0.55 }], { duration: t1, easing: EASE_FALL, fill: 'forwards' });
+      revealed.shade.animate([{ opacity: 0.6 }, { opacity: 0 }], { duration: t1, fill: 'forwards' });
+      await a1.finished;
+      first.el.style.visibility = 'hidden';
+      second.el.style.visibility = 'visible';
+      const kf = bounce
+        ? [{ transform: `rotateX(${inn}deg)`, easing: 'cubic-bezier(0.5, 0, 1, 1)' },
+           { transform: 'rotateX(0deg)', offset: 0.62, easing: 'cubic-bezier(0, 0, 0.4, 1)' },
+           { transform: `rotateX(${inn * 0.14}deg)`, offset: 0.8, easing: 'cubic-bezier(0.6, 0, 1, 1)' },
+           { transform: 'rotateX(0deg)' }]
+        : [{ transform: `rotateX(${inn}deg)` }, { transform: 'rotateX(0deg)' }];
+      const a2 = second.el.animate(kf, { duration: t2, easing: bounce ? 'linear' : 'cubic-bezier(0.4, 0, 1, 1)', fill: 'forwards' });
+      second.shade.animate([{ opacity: 0.35 }, { opacity: 0 }], { duration: t2 * 0.62, fill: 'forwards' });
+      covered.shade.animate([{ opacity: 0 }, { opacity: 0.6 }], { duration: t2 * 0.62, fill: 'forwards' });
+      await a2.finished;
+      paint(u, covered, to);
+      second.el.style.visibility = 'hidden';
+      for (const p of parts) for (const a of [...p.el.getAnimations(), ...p.shade.getAnimations()]) a.cancel();
+    })();
+  }
+
+  const renderText = (face, v) => { face.textContent = v; };
+
+  // 截圖舞台：兩層 <img> 疊在一起。換圖時把新圖放進底下那層、移到最上面淡入（疊化）；
+  // 淡完之後原本那層就藏起來，留給下一次換圖用
+  function makeFader(host) {
+    const layers = [0, 1].map(() => host.appendChild(h('img', { alt: '', draggable: 'false', decoding: 'async' })));
+    let top = 0, current = null, token = 0, anim = null;
+    const show = (img, on) => { img.style.opacity = on ? '1' : '0'; };
+    const raise = img => { for (const l of layers) l.style.zIndex = l === img ? '1' : '0'; };
+    return {
+      // 直接換圖，不做動畫
+      set(src) {
+        token++;
+        anim?.cancel();
+        anim = null;
+        current = src;
+        layers[top].src = src;
+        raise(layers[top]);
+        show(layers[top], true);
+        show(layers[1 - top], false);
+      },
+      // 疊化到新圖。回傳的 promise 在淡完、或被後來的換圖取代時結束
+      async fade(src, ms) {
+        if (src === current) return;
+        if (ms <= 0 || current == null) { this.set(src); return; }
+        const my = ++token;
+        anim?.finish(); // 上一次還沒淡完就直接到位，新圖從完整的舊圖上面淡入
+        current = src;
+        const incoming = layers[1 - top], outgoing = layers[top];
+        incoming.src = src;
+        await incoming.decode().catch(() => {}); // 等圖解碼好再開始，才不會淡到一半才跳出來
+        if (my !== token) return;
+        top = 1 - top;
+        raise(incoming);
+        show(incoming, true);
+        anim = incoming.animate([{ opacity: 0 }, { opacity: 1 }], { duration: ms, easing: 'ease-in-out' });
+        await anim.finished.catch(() => {});
+        if (my === token) { anim = null; show(outgoing, false); }
+      },
+    };
+  }
+  const fader = makeFader(stageEl);
+  const imgCache = new Map();
+  function preload(src) {
+    if (!imgCache.has(src)) {
+      const im = new Image();
+      im.src = src;
+      imgCache.set(src, im.decode().catch(() => {}));
+    }
+    return imgCache.get(src);
+  }
+
+  const B = { gen: 0, acc: null, days: [], list: [], cur: 0, target: 0, running: false, direct: false, dirForce: 0, byUser: false,
+              playing: !reduceMotion, hold: new Set(), chips: [] };
+
+  function tile(cls) {
+    const host = h('div', { class: 'ftile' + (cls ? ' ' + cls : '') });
+    return { host, u: makeUnit(host, renderText) };
+  }
+
+  function buildBoard(a) {
+    for (const b of tabs.querySelectorAll('button')) {
+      const selected = b.dataset.id === a.id;
+      b.setAttribute('aria-selected', String(selected));
+      if (selected) tabHl.to(b);
+    }
+    B.gen++;
+    B.running = false;
+    B.acc = a;
+    B.days = a.days.filter(d => d.followers != null);
+    B.list = B.days.map(d => shotItem(a, d));
+    B.cur = B.target = Math.min(B.cur, B.days.length - 1); // 切換帳號時停在同一天，方便對照
+    readout.replaceChildren();
+
+    // 日期：MM / DD 星期
+    B.dateT = [0, 1, 2, 3].map(() => tile());
+    B.wdT = tile('cjk');
+    const dateG = h('div', { class: 'ro-group', 'aria-hidden': 'true' },
+      B.dateT[0].host, B.dateT[1].host, h('span', { class: 'ro-sep', text: '/' }), B.dateT[2].host, B.dateT[3].host, B.wdT.host);
+    // 粉絲數：依最大值決定幾位數，千分位用分隔符號
+    B.nDigits = String(Math.max(...B.days.map(d => d.followers))).length;
+    B.folT = Array.from({ length: B.nDigits }, () => tile());
+    const folKids = [];
+    B.folT.forEach((t, i) => {
+      folKids.push(t.host);
+      const rest = B.nDigits - 1 - i;
+      if (rest > 0 && rest % 3 === 0) folKids.push(h('span', { class: 'ro-sep', text: ',' }));
+    });
+    const folG = h('div', { class: 'ro-group', 'aria-hidden': 'true' }, ...folKids);
+    B.srEl = h('span', { class: 'sr-only' }); // 螢幕閱讀器讀這一句：「日期，N 位粉絲」
+    readout.append(dateG, folG, B.srEl);
+    progBar.style.background = a.hex;
+
+    B.chips = B.days.map((d, i) => {
+      const b = h('button', { type: 'button', class: 'chip', 'aria-label': `${dayLabel(d.date)}，${fmt(d.followers)} 位粉絲`, text: md(d.date) });
+      b.addEventListener('click', () => goTo(i, { byUser: true }));
+      return b;
+    });
+    strip.replaceChildren(...B.chips, chipHl.el);
+    jump(B.cur, true); // 切換帳號時截圖也用疊化（第一次顯示沒有舊圖，會直接出現）
+  }
+
+  function valuesFor(d) {
+    const mm = pad2(+d.date.slice(5, 7)), dd = pad2(+d.date.slice(8, 10));
+    return { date: [mm[0], mm[1], dd[0], dd[1]], wd: dow(d.date), fol: String(d.followers).padStart(B.nDigits, ' ').split('') };
+  }
+  // 所有小翻頁牌和它該顯示的字
+  function units(v) {
+    return [...B.dateT.map((t, i) => [t.u, v.date[i]]), [B.wdT.u, v.wd], ...B.folT.map((t, i) => [t.u, v.fol[i]])];
+  }
+
+  function updateStatic(smooth) {
+    const d = B.days[B.cur], a = B.acc;
+    B.srEl.textContent = `${dayLabel(d.date)}，${fmt(d.followers)} 位粉絲`;
+    stageEl.setAttribute('aria-label', `${a.name} ${dayLabel(d.date)} 的 IG 截圖，按 Enter 全螢幕檢視`);
+    B.chips.forEach((c, i) => {
+      c.setAttribute('aria-current', String(i === B.cur));
+      c.style.setProperty('--dist', Math.abs(i - B.cur)); // 景深：離目前這一天幾格
+    });
+    const c = B.chips[B.cur];
+    chipHl.to(c, smooth);
+    strip.scrollTo({ left: c.offsetLeft - (strip.clientWidth - c.offsetWidth) / 2, behavior: smooth && !reduceMotion ? 'smooth' : 'auto' });
+  }
+
+  // 不翻、直接換成某一天（初次顯示、切換帳號、從全螢幕回來）。fade：截圖要不要用疊化換
+  function jump(i, fade = false) {
+    B.cur = B.target = i;
+    const d = B.days[i];
+    for (const [u, val] of units(valuesFor(d))) setUnit(u, val);
+    if (fade && !reduceMotion) fader.fade(B.acc.shot(d.date), FADE_MS); else fader.set(B.acc.shot(d.date));
+    for (const k of [-1, 1]) if (B.days[i + k]) preload(B.acc.shot(B.days[i + k].date));
+    updateStatic(false);
+    syncPlay(true);
+  }
+
+  // last：是不是這一趟的最後一步。跳好幾天時，中間幾步只快翻小翻頁牌，截圖等最後一步才疊化一次
+  async function step(i, dir, ms, last) {
+    const gen = B.gen;
+    const d = B.days[i];
+    const src = B.acc.shot(d.date);
+    if (last) await preload(src);
+    if (gen !== B.gen) return;
+    B.cur = i;
+    updateStatic(true);
+    const jobs = units(valuesFor(d)).map(([u, val]) => flipUnit(u, val, dir, ms, last));
+    if (last) jobs.push(fader.fade(src, ms > 0 ? FADE_MS : 0));
+    await Promise.all(jobs.filter(Boolean));
+    for (const k of [-1, 1]) if (B.days[i + k]) preload(B.acc.shot(B.days[i + k].date));
+  }
+
+  function goTo(i, opts = {}) {
+    const n = B.days.length;
+    B.target = Math.max(0, Math.min(n - 1, i));
+    // 跳很多天時，小翻頁牌中間最多快翻 6 頁；截圖只在最後疊化一次，所以只要先載好目的地那張
+    B.stride = Math.max(1, Math.ceil(Math.abs(B.target - B.cur) / 6));
+    preload(B.acc.shot(B.days[B.target].date));
+    B.direct = !!opts.direct;
+    B.dirForce = opts.dir || 0;
+    B.byUser = B.byUser || !!opts.byUser;
+    if (!B.running) run();
+  }
+  const nextDay = byUser => (B.target >= B.days.length - 1 ? goTo(0, { byUser, direct: true, dir: 1 }) : goTo(B.target + 1, { byUser }));
+  const prevDay = byUser => (B.target <= 0 ? goTo(B.days.length - 1, { byUser, direct: true, dir: -1 }) : goTo(B.target - 1, { byUser }));
+
+  async function run() {
+    const gen = B.gen;
+    B.running = true;
+    syncPlay(false);
+    while (B.cur !== B.target) {
+      const tgt = B.target, rem = Math.abs(tgt - B.cur);
+      let dir = Math.sign(tgt - B.cur), next;
+      if (B.direct) { next = tgt; dir = B.dirForce || dir; B.direct = false; }
+      else next = B.cur + dir * Math.min(B.stride || 1, rem);
+      const last = next === B.target;
+      await step(next, dir, reduceMotion ? 0 : last ? FLIP_MS : FAST_MS, last);
+      if (gen !== B.gen) return; // 中途切換了帳號
+    }
+    B.running = false;
+    if (B.byUser) {
+      const d = B.days[B.cur];
+      liveEl.textContent = `${dayLabel(d.date)}，${fmt(d.followers)} 位粉絲${d.dF == null ? '' : `，比前一天 ${signed(d.dF)}`}`;
+    }
+    B.byUser = false;
+    syncPlay(true);
+  }
+
+  // 自動播放：用進度條的 CSS 動畫計時，暫停時進度條一起停住
+  function syncPlay(restart) {
+    const held = B.hold.size > 0;
+    board.classList.toggle('held', held);
+    board.classList.toggle('playing', B.playing); // 播放鍵的光暈看這個
+    if (B.playing && !B.running) {
+      if (restart || !board.classList.contains('run')) {
+        board.classList.remove('run');
+        void progBar.offsetWidth; // 讓進度條從頭開始
+        board.classList.add('run');
+      }
+    } else {
+      board.classList.remove('run');
+    }
+    playBtn.innerHTML = B.playing ? ICON_PAUSE : ICON_PLAY;
+    playBtn.setAttribute('aria-label', B.playing ? '暫停自動播放' : '開始自動播放');
+    liveEl.setAttribute('aria-live', B.playing && !held ? 'off' : 'polite');
+  }
+  function hold(reason, on) {
+    if (on) B.hold.add(reason); else B.hold.delete(reason);
+    syncPlay(false);
+  }
+  progBar.addEventListener('animationend', () => nextDay(false));
+
+  function openFromBoard() {
+    if (B.running) return;
+    hold('lightbox', true);
+    openLightbox(B.list, B.cur, stageEl, idx => {
+      hold('lightbox', false);
+      jump(idx); // 在全螢幕裡換到哪一天，回來就停在那一天
+      return stageEl;
+    });
+  }
+
+  let swipe = null, swiped = false;
+  stageEl.addEventListener('click', () => { if (!swiped) openFromBoard(); });
+  stageEl.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openFromBoard(); } });
+  stageEl.addEventListener('pointerdown', e => { if (e.button === 0) { swipe = { id: e.pointerId, x: e.clientX, y: e.clientY }; swiped = false; } });
+  window.addEventListener('pointerup', e => {
+    if (!swipe || e.pointerId !== swipe.id) return;
+    const dx = e.clientX - swipe.x, dy = e.clientY - swipe.y;
+    swipe = null;
+    if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy)) {
+      swiped = true;
+      if (dx < 0) nextDay(true); else prevDay(true);
+      setTimeout(() => { swiped = false; }, 0); // 擋掉放開時那一下 click
+    }
+  });
+  window.addEventListener('pointercancel', () => { swipe = null; });
+
+  playBtn.addEventListener('click', () => { B.playing = !B.playing; syncPlay(true); });
+  document.getElementById('car-prev').addEventListener('click', () => prevDay(true));
+  document.getElementById('car-next').addEventListener('click', () => nextDay(true));
+  board.addEventListener('keydown', e => {
+    if (e.key === 'ArrowLeft') prevDay(true);
+    else if (e.key === 'ArrowRight') nextDay(true);
+    else if (e.key === 'Home') goTo(0, { byUser: true });
+    else if (e.key === 'End') goTo(B.days.length - 1, { byUser: true });
+    else return;
+    e.preventDefault();
+  });
+
+  // 滑鼠移到圖上、用鍵盤停在圖上時暫停；捲出畫面或切到別的分頁時也暫停
+  stageEl.addEventListener('pointerenter', e => { if (e.pointerType === 'mouse') hold('hover', true); });
+  stageEl.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse') hold('hover', false); });
+  stageEl.addEventListener('focus', () => hold('focus', stageEl.matches(':focus-visible')));
+  stageEl.addEventListener('blur', () => hold('focus', false));
+  document.addEventListener('visibilitychange', () => hold('hidden', document.hidden));
+  if ('IntersectionObserver' in window) {
+    new IntersectionObserver(([en]) => hold('offscreen', en.intersectionRatio < 0.35), { threshold: [0, 0.35, 0.7] }).observe(stageEl);
+  }
+
+  for (const a of ACCOUNTS) {
+    const b = h('button', { type: 'button', role: 'tab', 'data-id': a.id },
+      h('span', { class: 'key', style: `background:${a.hex}` }), a.name);
+    b.addEventListener('click', () => buildBoard(a));
+    tabs.append(b);
+  }
+  buildBoard(ACCOUNTS[0]);
+
+  // ---------- 燈箱 ----------
+  const lb = document.getElementById('lb');
+  const lbImg = lb.querySelector('img'), lbCap = lb.querySelector('figcaption');
+  let lbList = [], lbIdx = 0, lbReturn = null, lbOnClose = null;
+  function lbShow(i) {
+    lbIdx = (i + lbList.length) % lbList.length;
+    lbImg.src = lbList[lbIdx].src;
+    lbImg.alt = lbList[lbIdx].caption;
+    lbCap.textContent = `${lbList[lbIdx].caption}　（${lbIdx + 1} / ${lbList.length}）`;
+  }
+  function openLightbox(list, i, from, onClose) {
+    lbList = list; lbReturn = from; lbOnClose = onClose || null;
+    lbShow(i);
+    lb.hidden = false;
+    document.body.style.overflow = 'hidden';
+    lb.querySelector('.lb-close').focus();
+  }
+  function closeLightbox() {
+    lb.hidden = true;
+    document.body.style.overflow = '';
+    const cb = lbOnClose;
+    lbOnClose = null;
+    const back = (cb && cb(lbIdx)) || lbReturn;
+    back?.focus({ preventScroll: true });
+  }
+  lb.querySelector('.lb-close').addEventListener('click', closeLightbox);
+  lb.querySelector('.lb-prev').addEventListener('click', () => lbShow(lbIdx - 1));
+  lb.querySelector('.lb-next').addEventListener('click', () => lbShow(lbIdx + 1));
+  lb.addEventListener('click', e => { if (e.target === lb) closeLightbox(); });
+  document.addEventListener('keydown', e => {
+    if (lb.hidden) return;
+    if (e.key === 'Escape') closeLightbox();
+    else if (e.key === 'ArrowLeft') lbShow(lbIdx - 1);
+    else if (e.key === 'ArrowRight') lbShow(lbIdx + 1);
+  });
+
+  // ---------- 數據表 ----------
+  const table = document.getElementById('table');
+  const thead = h('thead', {},
+    h('tr', {}, h('th', { colspan: 2 }), ...ACCOUNTS.map(a => h('th', { colspan: 2, class: 'grp', text: a.name }))),
+    h('tr', {}, h('th', { text: '日期' }), h('th', { text: '截圖時間' }),
+      ...ACCOUNTS.flatMap(a => [h('th', { class: 'grp', text: '粉絲' }), h('th', { text: '貼文' })])));
+  let anyManual = false; // 有沒有不是排程時間（09 點多）抓的，有的話表格下面要解釋星號
+  const tbody = h('tbody', {}, ...dates.map((d, i) => {
+    const time = ACCOUNTS.map(a => a.days[i].time).find(Boolean) || '';
+    const off = time && !time.startsWith('09:');
+    if (off) anyManual = true;
+    const cell = (v, dv, grp) => h('td', { class: grp ? 'grp' : '' }, v == null ? '—' : fmt(v),
+      dv == null ? null : h('span', { class: 't-sub', style: 'color:var(--text-secondary)', text: `（${signed(dv)}）` }));
+    return h('tr', {},
+      h('td', { text: dayLabel(d) }),
+      h('td', { class: 'dim', text: time.slice(0, 5) + (off ? ' ＊' : '') }),
+      ...ACCOUNTS.flatMap(a => [cell(a.days[i].followers, a.days[i].dF, true), cell(a.days[i].posts, a.days[i].dP, false)]));
+  }));
+  table.append(thead, tbody);
+  // 滑鼠移到哪一列，淡淡的底色就滑到哪一列
+  if (fxOn('highlight')) {
+    const wrap = table.parentElement;
+    const rowHl = h('i', { class: 'hl', 'aria-hidden': 'true' });
+    wrap.prepend(rowHl);
+    tbody.addEventListener('pointerover', e => {
+      const tr = e.target.closest('tr');
+      if (!tr) return;
+      const fresh = rowHl.style.opacity !== '1';
+      if (fresh) rowHl.style.transition = 'none';
+      rowHl.style.width = table.offsetWidth + 'px';
+      rowHl.style.height = tr.offsetHeight + 'px';
+      rowHl.style.transform = `translateY(${table.offsetTop + tr.offsetTop}px)`;
+      if (fresh) { void rowHl.offsetWidth; rowHl.style.transition = ''; }
+      rowHl.style.opacity = '1';
+    });
+    wrap.addEventListener('pointerleave', () => { rowHl.style.opacity = '0'; });
+  }
+  document.getElementById('table-foot').textContent = anyManual ? '＊ 手動觸發指令' : '';
+
+  // ---------- 進場 ----------
+  // 頁首、每個區塊的每一塊內容：第一次捲進畫面時浮現，同時讓裡面的數字開始跑
+  {
+    const items = [];
+    const add = (el, order = 0, plain = false) => { if (el) items.push({ el, delay: order * 90, plain }); };
+    add(document.querySelector('header'));
+    for (const sec of document.querySelectorAll('section')) {
+      for (const child of sec.children) {
+        if (child.classList.contains('grid2')) [...child.children].forEach((card, i) => add(card, i)); // 左右兩張卡片錯開一點
+        else add(child, 0, child.classList.contains('board'));
+      }
+    }
+    const reveal = fxOn('reveal');
+    for (const { el, delay, plain } of items) {
+      if (reveal) {
+        el.classList.add('rv');
+        if (plain) el.classList.add('rv-plain');
+        el.style.setProperty('--d', delay + 'ms');
+      }
+      onSeen(el, () => {
+        runCounters(el, reveal ? delay + 200 : 0);
+        if (!reveal) return;
+        el.classList.add('in');
+        // 進場播完就把這些 class 拿掉，卡片才回到平常的 hover 動畫
+        setTimeout(() => {
+          el.classList.remove('rv', 'rv-plain', 'in');
+          el.style.removeProperty('--d');
+        }, delay + 2200);
+      }, 0.12);
+    }
+  }
+
+  // ---------- 捲動進度條 ----------
+  if (fxOn('progress')) {
+    const bar = document.querySelector('.scroll-progress i');
+    let cur = 0, target = 0, raf = 0;
+    const step = () => {
+      cur += (target - cur) * (reduceMotion ? 1 : 0.2); // 追著捲動位置跑，帶一點緩衝
+      if (Math.abs(target - cur) < 0.0005) cur = target;
+      bar.style.transform = `scaleX(${cur})`;
+      raf = cur === target ? 0 : requestAnimationFrame(step);
+    };
+    const measure = () => {
+      const max = document.documentElement.scrollHeight - innerHeight;
+      target = max > 0 ? Math.min(1, Math.max(0, scrollY / max)) : 0;
+      if (!raf) raf = requestAnimationFrame(step);
+    };
+    addEventListener('scroll', measure, { passive: true });
+    addEventListener('resize', measure);
+    measure();
+  }
+})();
+</script>
+</body>
+</html>
